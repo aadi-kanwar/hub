@@ -183,6 +183,19 @@ export default defineSchema({
   }).index("by_property", ["propertyId"]),
 
   /**
+   * Which housekeeping categories are being done at a property on a day
+   * (chosen by a warden/manager or admin). Only these can be ticked that day.
+   * One row per property + date.
+   */
+  housekeepingPlans: defineTable({
+    propertyId: v.id("properties"),
+    date: v.string(),
+    categories: v.array(vHousekeepingCategory),
+    updatedAt: v.number(),
+    updatedBy: v.id("users"),
+  }).index("by_property_date", ["propertyId", "date"]),
+
+  /**
    * Housekeeping done: one row per property + date + place + category.
    * A place is "room:<number>" or "area:<id>". No row: not done.
    */

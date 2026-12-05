@@ -61,7 +61,11 @@ export function TodoSectionView({ day }: { day: Day | undefined }) {
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
           {day.properties.map((p) => (
-            <PropertyCard key={p.propertyId} property={p} />
+            <PropertyCard
+              key={p.propertyId}
+              property={p}
+              canEdit={day.canEditLists}
+            />
           ))}
         </div>
       )}
@@ -69,7 +73,13 @@ export function TodoSectionView({ day }: { day: Day | undefined }) {
   );
 }
 
-function PropertyCard({ property }: { property: PropertyTodos }) {
+function PropertyCard({
+  property,
+  canEdit,
+}: {
+  property: PropertyTodos;
+  canEdit: boolean;
+}) {
   const [editing, setEditing] = useState(false);
   const done = property.items.filter((i) => i.answer?.done === true).length;
   const missed = property.items.filter((i) => i.answer?.done === false).length;
@@ -85,10 +95,13 @@ function PropertyCard({ property }: { property: PropertyTodos }) {
                 : `${done} of ${property.items.length} done${missed > 0 ? `, ${missed} not done` : ""}`}
             </p>
           </div>
-          <Button variant="ghost" onClick={() => setEditing(true)}>
-            <Icon icon={Pencil} />
-            Edit list
-          </Button>
+          {/* Only admins change the list; wardens answer it. */}
+          {canEdit ? (
+            <Button variant="ghost" onClick={() => setEditing(true)}>
+              <Icon icon={Pencil} />
+              Edit list
+            </Button>
+          ) : null}
         </div>
         {property.items.length > 0 ? (
           <div
@@ -107,8 +120,9 @@ function PropertyCard({ property }: { property: PropertyTodos }) {
         ) : null}
         {property.items.length === 0 ? (
           <p className="text-sm text-foreground-secondary">
-            Add the things to check every day, like &quot;Water tank
-            checked&quot; or &quot;Main gate locked by 11 PM&quot;.
+            {canEdit
+              ? "Add the things to check every day, like “Water tank checked” or “Main gate locked by 11 PM”."
+              : "Your admin hasn't added daily to-dos for this property yet."}
           </p>
         ) : (
           <ul className="flex flex-col divide-y divide-border">
@@ -122,7 +136,7 @@ function PropertyCard({ property }: { property: PropertyTodos }) {
           </ul>
         )}
       </CardBody>
-      {editing ? (
+      {editing && canEdit ? (
         <ListSheet property={property} onClose={() => setEditing(false)} />
       ) : null}
     </Card>
@@ -209,7 +223,7 @@ function TodoRow({
   );
 }
 
-/** Edit a property's to-do list: add, rename, reorder, remove. Shared by all its wardens. */
+/** Edit a property's to-do list: add, rename, reorder, remove (admins only). */
 function ListSheet({
   property,
   onClose,
@@ -265,7 +279,7 @@ function ListSheet({
       open
       onOpenChange={(open) => !open && onClose()}
       title={`${property.name}: daily to-dos`}
-      description="One list for the property, shared by all its wardens/managers. Each day starts with every item unanswered."
+      description="One list for the property. Its wardens/managers answer it every day; only admins change it. Each day starts with every item unanswered."
       footer={
         <>
           <Button loading={busy} onClick={submit}>

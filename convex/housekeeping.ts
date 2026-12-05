@@ -6,6 +6,9 @@ import {
   AREA_LIMITS,
   areaPlace,
   DEFAULT_AREAS,
+  HOUSEKEEPING_CATEGORIES,
+  HOUSEKEEPING_LABELS,
+  type HousekeepingCategory,
   isIsoDay,
   isItemId,
   roomPlace,
@@ -19,8 +22,10 @@ import { vHousekeepingCategory } from "./lib/validators";
 /**
  * Housekeeping: which rooms (from the property's bed board) and common areas
  * were swept, mopped, had the washroom cleaned, dusted or deep-cleaned, day
- * by day (India date). The property's wardens/managers and master admins
- * mark it; today and yesterday can be marked, older days are read-only.
+ * by day (India date). Not everything is done every day: each day a
+ * warden/manager (or admin) first chooses which categories are being done,
+ * then ticks them off room by room. Today and yesterday can be changed;
+ * older days are read-only.
  */
 
 type ReadCtx = Pick<QueryCtx, "db">;
@@ -46,6 +51,21 @@ async function placesOf(ctx: ReadCtx, propertyId: Id<"properties">): Promise<Set
   const { areas } = await areasOf(ctx, propertyId);
   return new Set([...(board?.rooms ?? []).map((r) => roomPlace(r.no)), ...areas.map((a) => areaPlace(a.id))]);
 }
+
+async function planOf(ctx: ReadCtx, propertyId: Id<"properties">, date: string) {
+  return await ctx.db
+    .query("housekeepingPlans")
+    .withIndex("by_property_date", (q) => q.eq("propertyId", propertyId).eq("date", date))
+    .unique();
+}
+
+const isEditableDay = (date: string, today: string) => date === today || date === dayBefore(today);
+
+/** The categories in their usual order. */
+const inOrder = (categories: Iterable<HousekeepingCategory>) => {
+  const chosen = new Set(categories);
+  return HOUSEKEEPING_CATEGORIES.filter((c) => chosen.has(c));
+};
 
 /** The rooms (by floor) and common areas of a property. */
 export const places = memberQuery({
@@ -85,6 +105,9 @@ export const day = memberQuery({
       if (!names.has(m.by)) names.set(m.by, (await ctx.db.get(m.by))?.name ?? "Someone");
       out.push({ place: m.place, category: m.category, byName: names.get(m.by)!, at: m.at });
     }
+    // The day's chosen categories. Days from before choosing existed show what was ticked.
+    const plan = await planOf(ctx, propertyId, date);
+    const planned = plan ? inOrder(plan.categories) : inOrder(marks.map((m) => m.category));
     const lastDeep: Record<string, string> = {};
     for (const place of await placesOf(ctx, propertyId)) {
       const latest = await ctx.db
@@ -99,10 +122,35 @@ export const day = memberQuery({
     return {
       date,
       today,
-      canMark: date === today || date === dayBefore(today),
-      marks: out,
+      canMark: isEditableDay(date, today),
+      planChosen: plan !== null,
+      planned,
+      marks: out.filter((m) => planned.includes(m.category)),
       lastDeep,
     };
+  },
+});
+
+/**
+ * Chooses which categories are being done at a property on today or
+ * yesterday. Removing a category also clears that day's ticks for it.
+ */
+export const setPlan = memberMutation({
+  args: { propertyId: v.id("properties"), date: v.string(), categories: v.array(vHousekeepingCategory) },
+  handler: async (ctx, { propertyId, date, categories: raw }) => {
+    await requireManagedProperty(ctx, ctx.member, propertyId);
+    if (!isEditableDay(date, todayInIndia())) throw appError("INVALID_INPUT", "Only today and yesterday can be changed.");
+    const categories = inOrder(raw);
+    const plan = await planOf(ctx, propertyId, date);
+    const marks = await ctx.db
+      .query("housekeepingMarks")
+      .withIndex("by_property_date_place", (q) => q.eq("propertyId", propertyId).eq("date", date))
+      .collect();
+    for (const m of marks) if (!categories.includes(m.category)) await ctx.db.delete(m._id);
+    const row = { categories, updatedAt: Date.now(), updatedBy: ctx.member.userId };
+    if (plan === null) await ctx.db.insert("housekeepingPlans", { propertyId, date, ...row });
+    else await ctx.db.patch(plan._id, row);
+    return null;
   },
 });
 
@@ -121,8 +169,11 @@ export const mark = memberMutation({
   handler: async (ctx, { propertyId, date, places, categories, done }) => {
     await requireManagedProperty(ctx, ctx.member, propertyId);
     const today = todayInIndia();
-    if (date !== today && date !== dayBefore(today))
-      throw appError("INVALID_INPUT", "Only today and yesterday can be marked.");
+    if (!isEditableDay(date, today)) throw appError("INVALID_INPUT", "Only today and yesterday can be marked.");
+    const plan = await planOf(ctx, propertyId, date);
+    const missing = categories.filter((c) => !plan?.categories.includes(c));
+    if (missing.length > 0)
+      throw appError("INVALID_INPUT", `Choose ${HOUSEKEEPING_LABELS[missing[0]]} for this day before ticking it.`);
     if (places.length * categories.length > 2000) throw appError("INVALID_INPUT", "Too many at once.");
     const known = await placesOf(ctx, propertyId);
     for (const place of places) if (!known.has(place)) throw appError("NOT_FOUND", "That room or area isn't on the list.");

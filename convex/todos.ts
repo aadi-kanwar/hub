@@ -4,14 +4,16 @@ import type { QueryCtx } from "./_generated/server";
 import { logActivity } from "./lib/activity";
 import { isIsoDay, isItemId, TODO_LIMITS } from "./lib/dailyOps";
 import { appError } from "./lib/errors";
-import { memberMutation, memberQuery } from "./lib/functions";
+import { adminMutation, memberMutation, memberQuery } from "./lib/functions";
+import { profileTypeOf } from "./lib/profiles";
 import { managedProperties, managesProperties, requireManagedProperty, todayInIndia } from "./lib/propertyAccess";
 
 /**
  * Daily to-dos: one list per property, answered Yes or No each day (India
- * date), with a short note when the answer is No. Master admins and the
- * property's wardens/managers (one or several) can change the list and
- * answer. Answers can only be given for today; earlier days are read-only.
+ * date), with a short note when the answer is No. Only master admins
+ * change the lists; the property's wardens/managers (one or several) and
+ * admins answer them. Answers can only be given for today; earlier days
+ * are read-only.
  */
 
 type ReadCtx = Pick<QueryCtx, "db">;
@@ -40,7 +42,8 @@ export const forDay = memberQuery({
     const today = todayInIndia();
     const date = asked ?? today;
     if (!isIsoDay(date)) throw appError("INVALID_INPUT", "That date isn't valid.");
-    if (!managesProperties(ctx.member)) return { date, today, properties: [] };
+    const canEditLists = profileTypeOf(ctx.member.user) === "admin";
+    if (!managesProperties(ctx.member)) return { date, today, canEditLists, properties: [] };
     const properties = (await managedProperties(ctx, ctx.member)).sort((a, b) => a.name.localeCompare(b.name));
     const names = new Map<Id<"users">, string>();
     const nameOf = async (id: Id<"users">) => {
@@ -66,7 +69,7 @@ export const forDay = memberQuery({
       }
       rows.push({ propertyId: property._id, name: property.name, items });
     }
-    return { date, today, properties: rows };
+    return { date, today, canEditLists, properties: rows };
   },
 });
 
@@ -74,13 +77,13 @@ export const forDay = memberQuery({
  * Replaces a property's list. Items keep their id when renamed or moved;
  * new items get a new id. Removing an item keeps its past answers.
  */
-export const saveList = memberMutation({
+export const saveList = adminMutation({
   args: {
     propertyId: v.id("properties"),
     items: v.array(v.object({ id: v.optional(v.string()), text: v.string() })),
   },
   handler: async (ctx, { propertyId, items: raw }) => {
-    const property = await requireManagedProperty(ctx, ctx.member, propertyId);
+    const property = await requireManagedProperty(ctx, ctx.admin, propertyId);
     if (raw.length > TODO_LIMITS.items) throw appError("INVALID_INPUT", `At most ${TODO_LIMITS.items} to-dos.`);
     const existing = await listOf(ctx, propertyId);
     const known = new Set((existing?.items ?? []).map((i) => i.id));
@@ -99,12 +102,12 @@ export const saveList = memberMutation({
       used.add(id);
       items.push({ id, text });
     }
-    const row = { items, updatedAt: Date.now(), updatedBy: ctx.member.userId };
+    const row = { items, updatedAt: Date.now(), updatedBy: ctx.admin.userId };
     if (existing === null) await ctx.db.insert("todoLists", { propertyId, ...row });
     else await ctx.db.patch(existing._id, row);
     await logActivity(ctx, {
       type: "todo_list_changed",
-      actor: ctx.member.user,
+      actor: ctx.admin.user,
       detail: `${property.name}: ${items.length} ${items.length === 1 ? "to-do" : "to-dos"}`,
     });
     return null;
