@@ -88,7 +88,7 @@ export const places = memberQuery({
   },
 });
 
-/** What was done on `date`, who marked it, and when each place was last deep-cleaned (up to that date). */
+/** What was chosen and done on `date`, and who marked it. */
 export const day = memberQuery({
   args: { propertyId: v.id("properties"), date: v.string() },
   handler: async (ctx, { propertyId, date }) => {
@@ -108,17 +108,6 @@ export const day = memberQuery({
     // The day's chosen categories. Days from before choosing existed show what was ticked.
     const plan = await planOf(ctx, propertyId, date);
     const planned = plan ? inOrder(plan.categories) : inOrder(marks.map((m) => m.category));
-    const lastDeep: Record<string, string> = {};
-    for (const place of await placesOf(ctx, propertyId)) {
-      const latest = await ctx.db
-        .query("housekeepingMarks")
-        .withIndex("by_property_category_place_date", (q) =>
-          q.eq("propertyId", propertyId).eq("category", "deep").eq("place", place).lte("date", date),
-        )
-        .order("desc")
-        .first();
-      if (latest) lastDeep[place] = latest.date;
-    }
     return {
       date,
       today,
@@ -126,7 +115,6 @@ export const day = memberQuery({
       planChosen: plan !== null,
       planned,
       marks: out.filter((m) => planned.includes(m.category)),
-      lastDeep,
     };
   },
 });
