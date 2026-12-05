@@ -158,7 +158,18 @@ export default defineSchema({
    */
   todoLists: defineTable({
     propertyId: v.id("properties"),
-    items: v.array(v.object({ id: v.string(), text: v.string() })),
+    /** Categories (e.g. "Security"), each with its sub-tasks. Answers are per sub-task. */
+    categories: v.optional(
+      v.array(
+        v.object({
+          id: v.string(),
+          name: v.string(),
+          items: v.array(v.object({ id: v.string(), text: v.string() })),
+        }),
+      ),
+    ),
+    /** Lists saved before categories existed: shown as one "General" category until next saved. */
+    items: v.optional(v.array(v.object({ id: v.string(), text: v.string() }))),
     updatedAt: v.number(),
     updatedBy: v.optional(v.id("users")),
   }).index("by_property", ["propertyId"]),

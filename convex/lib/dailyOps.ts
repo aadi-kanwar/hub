@@ -6,7 +6,11 @@
  * property's wardens/managers can see and change them.
  */
 
-export const TODO_LIMITS = { items: 50, text: 120, note: 200 };
+/** Sub-tasks in total (across categories), categories, and lengths. */
+export const TODO_LIMITS = { items: 100, categories: 20, text: 120, categoryName: 60, note: 200 };
+
+/** The name given to items saved before categories existed. */
+export const DEFAULT_CATEGORY_NAME = "General";
 
 export const HOUSEKEEPING_CATEGORIES = ["sweep", "mop", "washroom", "dusting", "deep"] as const;
 export type HousekeepingCategory = (typeof HOUSEKEEPING_CATEGORIES)[number];

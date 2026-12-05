@@ -16,7 +16,6 @@ import {
   roomPlace,
   type HousekeepingCategory,
 } from "@convex/lib/dailyOps";
-import { ROOM_TYPE_LABELS } from "@convex/lib/bedBoard";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -35,28 +34,10 @@ const shift = (iso: string, days: number) =>
   new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000)
     .toISOString()
     .slice(0, 10);
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-const shortDate = (iso: string) => {
-  const [, m, d] = iso.split("-").map(Number);
-  return `${d} ${MONTHS[m - 1]}`;
-};
 const key = (place: string, category: HousekeepingCategory) =>
   `${place}|${category}`;
 
-type Row = { place: string; label: string; sub?: string };
+type Row = { place: string; label: string };
 type Group = { title: string; rows: Row[] };
 
 export type Places = FunctionReturnType<typeof api.housekeeping.places>;
@@ -129,7 +110,6 @@ export function HousekeepingView({
         rows: f.rooms.map((r) => ({
           place: roomPlace(r.no),
           label: r.no,
-          sub: ROOM_TYPE_LABELS[r.type as 1],
         })),
       })),
     {
@@ -191,11 +171,6 @@ export function HousekeepingView({
     // Taking a category off clears its ticks for the day, so ask first if there are any.
     if (countDone(c) > 0) return setConfirmDrop(c);
     return changePlan(cats.filter((x) => x !== c));
-  };
-  const lastDeep = (place: string) => {
-    const d = day.lastDeep[place];
-    if (!d) return "Deep clean: never";
-    return d === date ? "Deep-cleaned this day" : `Deep clean: ${shortDate(d)}`;
   };
 
   return (
@@ -433,10 +408,6 @@ export function HousekeepingView({
                       >
                         <span className="block font-semibold tabular-nums">
                           {r.label}
-                        </span>
-                        <span className="block text-xs whitespace-nowrap text-foreground-secondary">
-                          {r.sub ? `${r.sub} · ` : ""}
-                          {lastDeep(r.place)}
                         </span>
                       </th>
                       {cats.map((c) => {
