@@ -1,28 +1,25 @@
 "use client";
 
-import { useAction } from "convex/react";
-import { ArrowRight } from "lucide-react";
-import { DynamicIcon, type IconName } from "lucide-react/dynamic";
-import { useState } from "react";
 import { api } from "@convex/_generated/api";
-import type { FunctionReturnType } from "convex/server";
 import { useMe } from "@/components/app/session";
-import { Button } from "@/components/ui/button";
-import { Card, CardBody } from "@/components/ui/card";
-import { Icon } from "@/components/ui/icon";
+import { ToolTile } from "@/components/app/tool-tile";
+import { TodoSection } from "@/components/daily/todo-section";
+import { CollapsibleSection } from "@/components/ui/collapsible-section";
 import { PageHeader } from "@/components/ui/page-header";
 import { LoadingState } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/states";
-import { toast } from "@/components/ui/toaster";
 import { useQuery } from "@/lib/convex";
-import { friendlyError } from "@/lib/errors";
 
-type Tool = FunctionReturnType<typeof api.tools.mine>[number];
-
-/** The launcher: one card per tool this person's profile type may open. */
+/**
+ * The dashboard: the person's tools (small tiles, one row on a laptop,
+ * two per row on a phone), and for admins and wardens/managers, today's
+ * to-dos for their properties. Both sections can be collapsed.
+ */
 export default function ToolsPage() {
   const me = useMe();
   const tools = useQuery(api.tools.mine, {});
+  const managesProperties =
+    me?.profileType === "admin" || me?.profileType === "warden";
   return (
     <>
       <PageHeader
@@ -33,55 +30,33 @@ export default function ToolsPage() {
             : "Open a tool and you’re signed in to it. No second login."
         }
       />
-      {tools === undefined ? (
-        <LoadingState />
-      ) : tools.length === 0 ? (
-        <EmptyState title="No tools yet" description="Your profile doesn’t have any tools yet. Ask your PG’s admin." />
-      ) : (
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {tools.map((tool) => (
-            <li key={tool.id}>
-              <ToolCard tool={tool} />
-            </li>
-          ))}
-        </ul>
-      )}
+      <CollapsibleSection
+        title="Tools"
+        storageKey="tools"
+        summary={
+          tools && tools.length > 0
+            ? `${tools.length} ${tools.length === 1 ? "tool" : "tools"}`
+            : undefined
+        }
+      >
+        {tools === undefined ? (
+          <LoadingState rows={1} />
+        ) : tools.length === 0 ? (
+          <EmptyState
+            title="No tools yet"
+            description="Your profile doesn’t have any tools yet. Ask your PG’s admin."
+          />
+        ) : (
+          <ul className="grid grid-cols-2 gap-3 lg:auto-cols-fr lg:grid-flow-col">
+            {tools.map((tool) => (
+              <li key={tool.id}>
+                <ToolTile tool={tool} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </CollapsibleSection>
+      {managesProperties ? <TodoSection /> : null}
     </>
-  );
-}
-
-function ToolCard({ tool }: { tool: Tool }) {
-  const getTicket = useAction(api.launch.ticket);
-  const [busy, setBusy] = useState(false);
-  return (
-    <Card className="h-full">
-      <CardBody className="flex h-full flex-col gap-4">
-        <span className="flex size-11 items-center justify-center rounded-full bg-primary-subtle text-primary-text">
-          <DynamicIcon name={tool.icon as IconName} className="size-5" aria-hidden />
-        </span>
-        <div className="flex flex-1 flex-col gap-1">
-          <h2 className="font-serif text-xl tracking-tight">{tool.name}</h2>
-          <p className="text-sm text-foreground-secondary">{tool.description}</p>
-        </div>
-        <Button
-          width="full"
-          loading={busy}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              const { url } = await getTicket({ toolId: tool.id });
-              // Same tab: the ticket is only valid for 60 seconds and is used at once.
-              window.location.assign(url);
-            } catch (error) {
-              toast.error(friendlyError(error));
-              setBusy(false);
-            }
-          }}
-        >
-          Open
-          {busy ? null : <Icon icon={ArrowRight} />}
-        </Button>
-      </CardBody>
-    </Card>
   );
 }
