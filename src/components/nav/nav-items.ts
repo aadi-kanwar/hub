@@ -1,4 +1,4 @@
-import { BedDouble, DownloadCloud, Building2, History, KeyRound, LayoutGrid, Users, type LucideIcon } from "lucide-react";
+import { BedDouble, DownloadCloud, Sparkles, Building2, History, KeyRound, LayoutGrid, Users, type LucideIcon } from "lucide-react";
 import type { ProfileType } from "@convex/lib/validators";
 
 export type NavItem = {
@@ -16,8 +16,9 @@ export type NavItem = {
 export const HUB_NAV: NavItem[] = [
   { href: "/tools", label: "Tools", icon: LayoutGrid },
   { href: "/beds", label: "Beds", icon: BedDouble, types: ["admin", "warden"] },
+  { href: "/housekeeping", label: "Housekeeping", icon: Sparkles, types: ["admin", "warden"] },
   { href: "/people", label: "People", icon: Users, adminOnly: true },
-  { href: "/properties", label: "Properties", icon: Building2, adminOnly: true },
+  { href: "/properties", label: "Properties", icon: Building2, adminOnly: true, mobile: false },
   { href: "/activity", label: "Activity", icon: History, adminOnly: true, mobile: false },
   { href: "/import", label: "Import from tools", icon: DownloadCloud, adminOnly: true, mobile: false },
   { href: "/change-password", label: "Change password", icon: KeyRound, mobile: false },
