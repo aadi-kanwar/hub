@@ -38,6 +38,8 @@ const LABELS: Record<ActivityType, string> = {
   join_code_changed: "Changed a join code",
   imported_from_tools: "Imported from the tools",
   bed_board_changed: "Changed the bed board",
+  todo_list_changed: "Changed a daily to-do list",
+  housekeeping_areas_changed: "Changed housekeeping common areas",
 };
 
 const PAGE_SIZE = 50;
@@ -120,6 +122,8 @@ function details(entry: Doc<"activityLog">): string {
     case "imported_from_tools":
     case "signed_up":
     case "bed_board_changed":
+    case "todo_list_changed":
+    case "housekeeping_areas_changed":
       return entry.detail ?? "";
     default:
       return [entry.targetName, entry.detail, phone].filter(Boolean).join(", ");

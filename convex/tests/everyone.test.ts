@@ -105,7 +105,7 @@ describe("people and profile types", () => {
     expect(await errorCode(staff.as.mutation(api.properties.create, { name: "PG C" }))).toBe("FORBIDDEN");
   });
 
-  test("property rules: one warden per PG, one property per resident, none for admins", async () => {
+  test("property rules: several wardens per PG, one property per resident, none for admins", async () => {
     const t = await setupTest();
     const admin = await seedAdmin(t);
     const a = await addProperty(t, "PG A");
@@ -119,7 +119,9 @@ describe("people and profile types", () => {
         propertyIds,
         temporaryPassword: PASSWORD,
       });
-    expect(await errorCode(create("warden", [a]))).toBe("CONFLICT");
+    // A second warden for PG A, and one warden for both PGs, are fine.
+    expect(await errorCode(create("warden", [a]))).toBe("NO_ERROR");
+    expect(await errorCode(create("warden", [a, b]))).toBe("NO_ERROR");
     expect(await errorCode(create("resident", [a, b]))).toBe("INVALID_INPUT");
     expect(await errorCode(create("staff", []))).toBe("INVALID_INPUT");
     expect(await errorCode(create("admin", [a]))).toBe("INVALID_INPUT");

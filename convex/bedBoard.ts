@@ -21,12 +21,13 @@ import {
   type TenantStatus,
 } from "./lib/bedBoard";
 import { appError } from "./lib/errors";
+import { managedProperties } from "./lib/propertyAccess";
 import {
   adminMutation,
   memberQuery,
   type SignedInViewer,
 } from "./lib/functions";
-import { profileTypeOf, propertyIdsOf } from "./lib/profiles";
+import { profileTypeOf } from "./lib/profiles";
 import {
   vBedStatus,
   vBoardField,
@@ -46,32 +47,12 @@ import {
 
 type ReadCtx = Pick<QueryCtx, "db">;
 
-/** Admins: every active property. Wardens: their own. Others: none (refused). */
-async function readableProperties(
-  ctx: ReadCtx,
-  viewer: SignedInViewer,
-): Promise<Doc<"properties">[]> {
-  const type = profileTypeOf(viewer.user);
-  if (type === "admin") {
-    return await ctx.db
-      .query("properties")
-      .withIndex("by_status", (q) => q.eq("status", "active"))
-      .collect();
-  }
-  if (type !== "warden") throw appError("FORBIDDEN");
-  const ids = await propertyIdsOf(ctx, viewer.userId);
-  const properties = await Promise.all(ids.map((id) => ctx.db.get(id)));
-  return properties.filter(
-    (p): p is Doc<"properties"> => p !== null && p.status === "active",
-  );
-}
-
 async function requireReader(
   ctx: ReadCtx,
   viewer: SignedInViewer,
   propertyId: Id<"properties">,
 ) {
-  const allowed = await readableProperties(ctx, viewer);
+  const allowed = await managedProperties(ctx, viewer);
   const property = allowed.find((p) => p._id === propertyId);
   if (property === undefined)
     throw appError("NOT_FOUND", "That property's bed board wasn't found.");
@@ -151,7 +132,7 @@ const bedLabel = (id: string) => {
 export const places = memberQuery({
   args: {},
   handler: async (ctx) => {
-    const properties = await readableProperties(ctx, ctx.member);
+    const properties = await managedProperties(ctx, ctx.member);
     const rows = await Promise.all(
       properties.map(async (p) => ({
         propertyId: p._id,

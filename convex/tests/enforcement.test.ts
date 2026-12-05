@@ -63,7 +63,7 @@ test("only lib/functions.ts imports raw query/mutation/action builders", () => {
 
 test("every exported Convex function is built from a permission wrapper", () => {
   const wrapperNames =
-    /\b(viewerQuery|signedInAction|memberQuery|memberAction|adminQuery|adminMutation|adminAction|internalQuery|internalMutation|internalAction)\(/;
+    /\b(viewerQuery|signedInAction|memberQuery|memberMutation|memberAction|adminQuery|adminMutation|adminAction|internalQuery|internalMutation|internalAction)\(/;
   const offenders: string[] = [];
   for (const [path, source] of backendFiles()) {
     if (

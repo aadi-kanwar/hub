@@ -17,7 +17,7 @@ Every person has exactly one type.
 | Type | Who creates it | Properties | First password |
 |---|---|---|---|
 | Admin (master admin) | an Admin (the first one: the seed script) | all | temporary |
-| Warden/Manager | an Admin | one or more (one warden per PG) | temporary |
+| Warden/Manager | an Admin | one or more (a PG can have several) | temporary |
 | Staff | an Admin | one or more | temporary |
 | Resident | themselves, at `/signup` with a join code | the code's property | their own |
 

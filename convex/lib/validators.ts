@@ -42,6 +42,9 @@ export const vActivityType = v.union(
   v.literal("imported_from_tools"),
   // Bed board changes (a bed, a room, the layout or the table).
   v.literal("bed_board_changed"),
+  // Daily to-do lists and housekeeping common areas changed.
+  v.literal("todo_list_changed"),
+  v.literal("housekeeping_areas_changed"),
 );
 export type ActivityType = Infer<typeof vActivityType>;
 
@@ -71,4 +74,13 @@ export const vBoardField = v.object({
   warden: v.boolean(),
 });
 export const vTenant = v.record(v.string(), v.union(v.string(), v.number()));
+
+// Daily to-dos and housekeeping (see lib/dailyOps.ts).
+export const vHousekeepingCategory = v.union(
+  v.literal("sweep"),
+  v.literal("mop"),
+  v.literal("washroom"),
+  v.literal("dusting"),
+  v.literal("deep"),
+);
 
