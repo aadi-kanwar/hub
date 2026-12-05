@@ -2,7 +2,7 @@
 
 import { useMutation } from "convex/react";
 import { formatInTimeZone } from "date-fns-tz";
-import { Check, ListPlus, Plus, X } from "lucide-react";
+import { Check, ListPlus, Plus, Sparkles, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import type { FunctionReturnType } from "convex/server";
@@ -23,6 +23,7 @@ import { Icon } from "@/components/ui/icon";
 import { inputClasses } from "@/components/ui/input";
 import { Sheet } from "@/components/ui/sheet";
 import { LoadingState } from "@/components/ui/skeleton";
+import { EmptyState } from "@/components/ui/states";
 import { toast } from "@/components/ui/toaster";
 import { useQuery } from "@/lib/convex";
 import { friendlyError } from "@/lib/errors";
@@ -104,9 +105,18 @@ export function HousekeepingView({
 }) {
   const today = todayIso();
   const mark = useMutation(api.housekeeping.mark);
-  // Ticks shown at once, before the backend confirms.
+  const setPlan = useMutation(api.housekeeping.setPlan);
+  // Ticks and the day's choice shown at once, before the backend confirms.
   const [pending, setPending] = useState<Record<string, boolean>>({});
+  const [pendingPlan, setPendingPlan] = useState<HousekeepingCategory[] | null>(
+    null,
+  );
+  const [confirmDrop, setConfirmDrop] = useState<HousekeepingCategory | null>(
+    null,
+  );
   const [editingAreas, setEditingAreas] = useState(false);
+  /** The categories being done this day; only these columns are shown and can be ticked. */
+  const cats = pendingPlan ?? day.planned;
 
   const done = new Map(day.marks.map((m) => [key(m.place, m.category), m]));
   const isDone = (place: string, c: HousekeepingCategory) =>
@@ -163,6 +173,25 @@ export function HousekeepingView({
 
   const countDone = (c: HousekeepingCategory) =>
     allRows.filter((r) => isDone(r.place, c)).length;
+
+  const changePlan = async (next: HousekeepingCategory[]) => {
+    const ordered = HOUSEKEEPING_CATEGORIES.filter((c) => next.includes(c));
+    setPendingPlan(ordered);
+    setConfirmDrop(null);
+    try {
+      await setPlan({ propertyId, date, categories: ordered });
+    } catch (e) {
+      toast.error(friendlyError(e));
+    } finally {
+      setPendingPlan(null);
+    }
+  };
+  const togglePlan = (c: HousekeepingCategory) => {
+    if (!cats.includes(c)) return changePlan([...cats, c]);
+    // Taking a category off clears its ticks for the day, so ask first if there are any.
+    if (countDone(c) > 0) return setConfirmDrop(c);
+    return changePlan(cats.filter((x) => x !== c));
+  };
   const lastDeep = (place: string) => {
     const d = day.lastDeep[place];
     if (!d) return "Deep clean: never";
@@ -236,175 +265,231 @@ export function HousekeepingView({
         </Banner>
       ) : null}
 
-      <ul
-        className="grid grid-cols-3 gap-2 sm:grid-cols-5"
-        aria-label="Done so far"
-      >
-        {HOUSEKEEPING_CATEGORIES.map((c) => {
-          const n = countDone(c);
-          return (
-            <li
-              key={c}
-              className="flex flex-col gap-0.5 rounded-md border border-border bg-surface p-2 sm:gap-1 sm:p-3"
-            >
-              <span className="text-xs text-foreground-secondary sm:text-sm">
-                {HOUSEKEEPING_LABELS[c]}
-              </span>
-              <span className="text-base font-semibold tabular-nums sm:text-lg">
-                {n}{" "}
-                <span className="text-sm font-normal text-foreground-secondary">
-                  of {allRows.length}
+      <section aria-labelledby="hk-plan" className="flex flex-col gap-2">
+        <h2 id="hk-plan" className="text-sm font-semibold">
+          {date === today
+            ? "What's being done today"
+            : "What was done this day"}
+          {canMark ? (
+            <span className="font-normal text-foreground-secondary">
+              {" "}
+              · tap to choose
+            </span>
+          ) : null}
+        </h2>
+        <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+          {HOUSEKEEPING_CATEGORIES.map((c) => {
+            const on = cats.includes(c);
+            const content = (
+              <>
+                <span className="flex items-center gap-1.5 text-xs font-medium sm:text-sm">
+                  <Icon icon={on ? Check : Plus} className="size-3.5" />
+                  {HOUSEKEEPING_LABELS[c]}
                 </span>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-
-      <div className="max-h-[70vh] overflow-auto rounded-md border border-border bg-surface">
-        <table className="min-w-full border-separate border-spacing-0 text-sm">
-          <thead>
-            <tr>
-              <th
-                scope="col"
-                className="sticky top-0 left-0 z-30 border-r border-b border-border bg-subtle px-3 py-2 text-left font-semibold"
-              >
-                Room or area
-              </th>
-              {HOUSEKEEPING_CATEGORIES.map((c) => {
-                const all =
-                  allRows.length > 0 &&
-                  allRows.every((r) => isDone(r.place, c));
-                return (
-                  <th
-                    key={c}
-                    scope="col"
-                    className="sticky top-0 z-20 border-b border-border bg-subtle px-2 py-2 text-center font-semibold"
+                <span className="text-xs tabular-nums sm:text-sm">
+                  {on ? `${countDone(c)} of ${allRows.length}` : "Not today"}
+                </span>
+              </>
+            );
+            const classes = cn(
+              "flex h-full w-full flex-col items-start gap-0.5 rounded-md border p-2 text-left sm:gap-1 sm:p-3",
+              on
+                ? "border-primary bg-primary-subtle text-primary-text"
+                : "border-dashed border-border-strong bg-surface text-foreground-secondary",
+            );
+            return (
+              <li key={c}>
+                {canMark ? (
+                  <button
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => togglePlan(c)}
+                    className={cn(classes, "hover:bg-subtle")}
                   >
-                    <span className="block whitespace-nowrap">
-                      {HOUSEKEEPING_LABELS[c]}
-                    </span>
-                    {canMark && allRows.length > 0 ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          send(
-                            allRows.map((r) => r.place),
-                            [c],
-                            !all,
-                          )
-                        }
-                        className="mt-1 text-xs font-normal whitespace-nowrap text-primary-text underline"
-                      >
-                        {all ? "Clear all" : "Mark all"}
-                      </button>
-                    ) : null}
-                  </th>
-                );
-              })}
-              <th
-                scope="col"
-                className="sticky top-0 z-20 border-b border-border bg-subtle px-2 py-2 font-semibold"
+                    {content}
+                  </button>
+                ) : (
+                  <div className={classes}>{content}</div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {confirmDrop ? (
+          <div
+            role="alert"
+            className="flex flex-col gap-3 rounded-md border border-danger-border bg-danger-subtle p-3 text-sm sm:flex-row sm:items-center"
+          >
+            <p className="flex-1">
+              Take {HOUSEKEEPING_LABELS[confirmDrop]} off this day? Its{" "}
+              {countDone(confirmDrop)}{" "}
+              {countDone(confirmDrop) === 1 ? "tick" : "ticks"} will be cleared.
+            </p>
+            <div className="flex gap-2">
+              <Button
+                variant="destructive"
+                onClick={() =>
+                  changePlan(cats.filter((x) => x !== confirmDrop))
+                }
               >
-                <span className="sr-only">Whole row</span>
-              </th>
-            </tr>
-          </thead>
-          {groups.map((g) => (
-            <tbody key={g.title}>
+                Take it off
+              </Button>
+              <Button variant="secondary" onClick={() => setConfirmDrop(null)}>
+                Keep it
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </section>
+
+      {cats.length === 0 ? (
+        <EmptyState
+          icon={Sparkles}
+          title={canMark ? "Choose what's being done" : "Nothing recorded"}
+          description={
+            canMark
+              ? "Tap the jobs above that are happening this day (for example Sweep and Washroom). Then tick them off room by room."
+              : "No housekeeping was chosen or ticked on this day."
+          }
+        />
+      ) : (
+        <div className="max-h-[70vh] overflow-auto rounded-md border border-border bg-surface">
+          <table className="min-w-full border-separate border-spacing-0 text-sm">
+            <thead>
               <tr>
                 <th
-                  scope="colgroup"
-                  colSpan={HOUSEKEEPING_CATEGORIES.length + 2}
-                  className="sticky left-0 border-b border-border bg-background px-3 py-2 text-left font-serif text-base font-normal tracking-tight"
+                  scope="col"
+                  className="sticky top-0 left-0 z-30 border-r border-b border-border bg-subtle px-3 py-2 text-left font-semibold"
                 >
-                  {g.title}
+                  Room or area
                 </th>
-              </tr>
-              {g.rows.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={HOUSEKEEPING_CATEGORIES.length + 2}
-                    className="border-b border-border px-3 py-2 text-foreground-secondary"
-                  >
-                    No common areas. Add some with Common areas.
-                  </td>
-                </tr>
-              ) : null}
-              {g.rows.map((r) => {
-                const rowDone = HOUSEKEEPING_CATEGORIES.every((c) =>
-                  isDone(r.place, c),
-                );
-                return (
-                  <tr key={r.place}>
+                {cats.map((c) => {
+                  const all =
+                    allRows.length > 0 &&
+                    allRows.every((r) => isDone(r.place, c));
+                  return (
                     <th
-                      scope="row"
-                      className="sticky left-0 z-10 border-r border-b border-border bg-surface px-3 py-1.5 text-left font-normal"
+                      key={c}
+                      scope="col"
+                      className="sticky top-0 z-20 border-b border-border bg-subtle px-2 py-2 text-center font-semibold"
                     >
-                      <span className="block font-semibold tabular-nums">
-                        {r.label}
+                      <span className="block whitespace-nowrap">
+                        {HOUSEKEEPING_LABELS[c]}
                       </span>
-                      <span className="block text-xs whitespace-nowrap text-foreground-secondary">
-                        {r.sub ? `${r.sub} · ` : ""}
-                        {lastDeep(r.place)}
-                      </span>
-                    </th>
-                    {HOUSEKEEPING_CATEGORIES.map((c) => {
-                      const on = isDone(r.place, c);
-                      const m = done.get(key(r.place, c));
-                      return (
-                        <td
-                          key={c}
-                          className="border-b border-border p-1 text-center"
-                        >
-                          <button
-                            type="button"
-                            aria-pressed={on}
-                            aria-label={`${r.label}: ${HOUSEKEEPING_LABELS[c]}`}
-                            title={
-                              m
-                                ? `${m.byName}, ${formatInTimeZone(new Date(m.at), TIMEZONE, "h:mm a")}`
-                                : undefined
-                            }
-                            disabled={!canMark}
-                            onClick={() => send([r.place], [c], !on)}
-                            className={cn(
-                              "mx-auto flex size-11 items-center justify-center rounded-md border transition-colors disabled:cursor-default",
-                              on
-                                ? "border-primary bg-primary text-primary-foreground"
-                                : "border-border-strong bg-surface text-transparent hover:bg-subtle hover:text-foreground-muted",
-                            )}
-                          >
-                            <Icon icon={Check} />
-                          </button>
-                        </td>
-                      );
-                    })}
-                    <td className="border-b border-border px-2 text-center">
-                      {canMark ? (
+                      {canMark && allRows.length > 0 ? (
                         <button
                           type="button"
                           onClick={() =>
                             send(
-                              [r.place],
-                              [...HOUSEKEEPING_CATEGORIES],
-                              !rowDone,
+                              allRows.map((r) => r.place),
+                              [c],
+                              !all,
                             )
                           }
-                          className="text-xs whitespace-nowrap text-primary-text underline"
-                          aria-label={`${rowDone ? "Clear" : "Mark"} everything for ${r.label}`}
+                          className="mt-1 text-xs font-normal whitespace-nowrap text-primary-text underline"
                         >
-                          {rowDone ? "Clear row" : "All done"}
+                          {all ? "Clear all" : "Mark all"}
                         </button>
                       ) : null}
+                    </th>
+                  );
+                })}
+                <th
+                  scope="col"
+                  className="sticky top-0 z-20 border-b border-border bg-subtle px-2 py-2 font-semibold"
+                >
+                  <span className="sr-only">Whole row</span>
+                </th>
+              </tr>
+            </thead>
+            {groups.map((g) => (
+              <tbody key={g.title}>
+                <tr>
+                  <th
+                    scope="colgroup"
+                    colSpan={cats.length + 2}
+                    className="sticky left-0 border-b border-border bg-background px-3 py-2 text-left font-serif text-base font-normal tracking-tight"
+                  >
+                    {g.title}
+                  </th>
+                </tr>
+                {g.rows.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={cats.length + 2}
+                      className="border-b border-border px-3 py-2 text-foreground-secondary"
+                    >
+                      No common areas. Add some with Common areas.
                     </td>
                   </tr>
-                );
-              })}
-            </tbody>
-          ))}
-        </table>
-      </div>
+                ) : null}
+                {g.rows.map((r) => {
+                  const rowDone = cats.every((c) => isDone(r.place, c));
+                  return (
+                    <tr key={r.place}>
+                      <th
+                        scope="row"
+                        className="sticky left-0 z-10 border-r border-b border-border bg-surface px-3 py-1.5 text-left font-normal"
+                      >
+                        <span className="block font-semibold tabular-nums">
+                          {r.label}
+                        </span>
+                        <span className="block text-xs whitespace-nowrap text-foreground-secondary">
+                          {r.sub ? `${r.sub} · ` : ""}
+                          {lastDeep(r.place)}
+                        </span>
+                      </th>
+                      {cats.map((c) => {
+                        const on = isDone(r.place, c);
+                        const m = done.get(key(r.place, c));
+                        return (
+                          <td
+                            key={c}
+                            className="border-b border-border p-1 text-center"
+                          >
+                            <button
+                              type="button"
+                              aria-pressed={on}
+                              aria-label={`${r.label}: ${HOUSEKEEPING_LABELS[c]}`}
+                              title={
+                                m
+                                  ? `${m.byName}, ${formatInTimeZone(new Date(m.at), TIMEZONE, "h:mm a")}`
+                                  : undefined
+                              }
+                              disabled={!canMark}
+                              onClick={() => send([r.place], [c], !on)}
+                              className={cn(
+                                "mx-auto flex size-11 items-center justify-center rounded-md border transition-colors disabled:cursor-default",
+                                on
+                                  ? "border-primary bg-primary text-primary-foreground"
+                                  : "border-border-strong bg-surface text-transparent hover:bg-subtle hover:text-foreground-muted",
+                              )}
+                            >
+                              <Icon icon={Check} />
+                            </button>
+                          </td>
+                        );
+                      })}
+                      <td className="border-b border-border px-2 text-center">
+                        {canMark ? (
+                          <button
+                            type="button"
+                            onClick={() => send([r.place], cats, !rowDone)}
+                            className="text-xs whitespace-nowrap text-primary-text underline"
+                            aria-label={`${rowDone ? "Clear" : "Mark"} everything for ${r.label}`}
+                          >
+                            {rowDone ? "Clear row" : "All done"}
+                          </button>
+                        ) : null}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            ))}
+          </table>
+        </div>
+      )}
       <p className="text-xs text-foreground-secondary">
         Hover or long-press a tick to see who marked it and when.
       </p>

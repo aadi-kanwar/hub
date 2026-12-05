@@ -23,7 +23,6 @@ async function setup() {
 describe("wardens and properties", () => {
   test("a property can have several wardens, and a warden several properties", async () => {
     const { asha, ravi } = await setup();
-    await asha.as.mutation(api.todos.saveList, { propertyId: (await asha.as.query(api.todos.forDay, {})).properties[0].propertyId, items: [] });
     const ashaSees = (await asha.as.query(api.todos.forDay, {})).properties.map((p) => p.name);
     const raviSees = (await ravi.as.query(api.todos.forDay, {})).properties.map((p) => p.name);
     expect(ashaSees).toEqual(["Blue PG", "Green PG"]);
@@ -32,13 +31,15 @@ describe("wardens and properties", () => {
 });
 
 describe("daily to-dos", () => {
-  test("any warden of the property edits the one shared list and answers it; the others see it", async () => {
-    const { green, asha, ravi } = await setup();
-    await asha.as.mutation(api.todos.saveList, {
+  test("admins edit the one shared list; every warden of the property answers it and sees the others' answers", async () => {
+    const { admin, green, asha, ravi } = await setup();
+    await admin.as.mutation(api.todos.saveList, {
       propertyId: green,
       items: [{ text: "Water tank checked" }, { text: "  Gate   locked by 11 PM " }],
     });
     let day = await ravi.as.query(api.todos.forDay, {});
+    expect(day.canEditLists).toBe(false);
+    expect((await admin.as.query(api.todos.forDay, {})).canEditLists).toBe(true);
     const list = day.properties.find((p) => p.name === "Green PG")!;
     expect(day.date).toBe(TODAY);
     expect(list.items.map((i) => i.text)).toEqual(["Water tank checked", "Gate locked by 11 PM"]);
@@ -51,8 +52,8 @@ describe("daily to-dos", () => {
     expect(answers[0]).toMatchObject({ done: true, note: null, byName: "Ravi" });
     expect(answers[1]).toMatchObject({ done: false, note: "Lock broken", byName: "Asha" });
 
-    // Ravi renames and reorders; ids (and today's answers) stay with the items.
-    await ravi.as.mutation(api.todos.saveList, {
+    // An admin renames and reorders; ids (and today's answers) stay with the items.
+    await admin.as.mutation(api.todos.saveList, {
       propertyId: green,
       items: [{ id: gate.id, text: "Main gate locked" }, { id: tank.id, text: "Water tank checked" }, { text: "Gas off" }],
     });
@@ -69,8 +70,8 @@ describe("daily to-dos", () => {
   });
 
   test("each day starts fresh; earlier days stay readable", async () => {
-    const { green, asha } = await setup();
-    await asha.as.mutation(api.todos.saveList, { propertyId: green, items: [{ text: "Gas off" }] });
+    const { admin, green, asha } = await setup();
+    await admin.as.mutation(api.todos.saveList, { propertyId: green, items: [{ text: "Gas off" }] });
     const id = (await asha.as.query(api.todos.forDay, {})).properties.find((p) => p.name === "Green PG")!.items[0].id;
     await asha.as.mutation(api.todos.answer, { propertyId: green, itemId: id, done: true });
     vi.setSystemTime(new Date("2027-04-21T06:30:00Z"));
@@ -81,20 +82,22 @@ describe("daily to-dos", () => {
     expect(before.properties.find((p) => p.name === "Green PG")!.items[0].answer?.done).toBe(true);
   });
 
-  test("admins see and change every property; other wardens, staff and residents can't", async () => {
-    const { admin, green, redWarden, staff } = await setup();
+  test("only admins change lists; other properties' wardens, staff and residents can't see them", async () => {
+    const { admin, green, asha, redWarden, staff } = await setup();
     await admin.as.mutation(api.todos.saveList, { propertyId: green, items: [{ text: "Admin item" }] });
     expect((await admin.as.query(api.todos.forDay, {})).properties.map((p) => p.name)).toEqual(["Blue PG", "Green PG", "Red PG"]);
-    expect(await errorCode(redWarden.as.mutation(api.todos.saveList, { propertyId: green, items: [] }))).toBe("NOT_FOUND");
+    // Wardens answer but don't change the list, not even for their own property.
+    expect(await errorCode(asha.as.mutation(api.todos.saveList, { propertyId: green, items: [] }))).toBe("FORBIDDEN");
+    expect(await errorCode(redWarden.as.mutation(api.todos.saveList, { propertyId: green, items: [] }))).toBe("FORBIDDEN");
     expect((await redWarden.as.query(api.todos.forDay, {})).properties.map((p) => p.name)).toEqual(["Red PG"]);
     expect((await staff.as.query(api.todos.forDay, {})).properties).toEqual([]);
     expect(await errorCode(staff.as.mutation(api.todos.saveList, { propertyId: green, items: [] }))).toBe("FORBIDDEN");
   });
 
   test("empty, over-long and unknown items are refused", async () => {
-    const { green, asha } = await setup();
-    expect(await errorCode(asha.as.mutation(api.todos.saveList, { propertyId: green, items: [{ text: " " }] }))).toBe("INVALID_INPUT");
-    expect(await errorCode(asha.as.mutation(api.todos.saveList, { propertyId: green, items: [{ text: "x".repeat(121) }] }))).toBe("INVALID_INPUT");
+    const { admin, green, asha } = await setup();
+    expect(await errorCode(admin.as.mutation(api.todos.saveList, { propertyId: green, items: [{ text: " " }] }))).toBe("INVALID_INPUT");
+    expect(await errorCode(admin.as.mutation(api.todos.saveList, { propertyId: green, items: [{ text: "x".repeat(121) }] }))).toBe("INVALID_INPUT");
     expect(await errorCode(asha.as.mutation(api.todos.answer, { propertyId: green, itemId: "nope", done: true }))).toBe("NOT_FOUND");
   });
 });
@@ -119,6 +122,9 @@ describe("housekeeping", () => {
 
   test("wardens mark today or yesterday, a whole row at once; older days are read-only", async () => {
     const { asha, ravi, green } = await withBoard();
+    const ALL = ["sweep", "mop", "washroom", "dusting", "deep"] as const;
+    await asha.as.mutation(api.housekeeping.setPlan, { propertyId: green, date: TODAY, categories: [...ALL] });
+    await ravi.as.mutation(api.housekeeping.setPlan, { propertyId: green, date: YESTERDAY, categories: ["mop"] });
     await asha.as.mutation(api.housekeeping.mark, {
       propertyId: green,
       date: TODAY,
@@ -149,6 +155,7 @@ describe("housekeeping", () => {
 
   test("common areas can be edited; renamed areas keep their marks", async () => {
     const { asha, green } = await withBoard();
+    await asha.as.mutation(api.housekeeping.setPlan, { propertyId: green, date: TODAY, categories: ["sweep"] });
     await asha.as.mutation(api.housekeeping.mark, { propertyId: green, date: TODAY, places: ["area:kitchen"], categories: ["sweep"], done: true });
     await asha.as.mutation(api.housekeeping.saveAreas, {
       propertyId: green,
@@ -163,12 +170,49 @@ describe("housekeeping", () => {
     ).toBe("INVALID_INPUT");
   });
 
+  test("each day, only the chosen categories can be ticked; dropping one clears its ticks", async () => {
+    const { asha, ravi, green } = await withBoard();
+    const fresh = await asha.as.query(api.housekeeping.day, { propertyId: green, date: TODAY });
+    expect(fresh.planChosen).toBe(false);
+    expect(fresh.planned).toEqual([]);
+    expect(
+      await errorCode(asha.as.mutation(api.housekeeping.mark, { propertyId: green, date: TODAY, places: ["room:201"], categories: ["sweep"], done: true })),
+    ).toBe("INVALID_INPUT");
+
+    // Chosen in any order; kept in the usual order. Another warden of the property sees the same plan.
+    await asha.as.mutation(api.housekeeping.setPlan, { propertyId: green, date: TODAY, categories: ["washroom", "sweep"] });
+    let day = await ravi.as.query(api.housekeeping.day, { propertyId: green, date: TODAY });
+    expect(day.planChosen).toBe(true);
+    expect(day.planned).toEqual(["sweep", "washroom"]);
+    await ravi.as.mutation(api.housekeeping.mark, { propertyId: green, date: TODAY, places: ["room:201", "room:202"], categories: ["sweep", "washroom"], done: true });
+    expect(
+      await errorCode(ravi.as.mutation(api.housekeeping.mark, { propertyId: green, date: TODAY, places: ["room:201"], categories: ["mop"], done: true })),
+    ).toBe("INVALID_INPUT");
+
+    // Dropping Washroom clears its ticks; Sweep's stay.
+    await asha.as.mutation(api.housekeeping.setPlan, { propertyId: green, date: TODAY, categories: ["sweep"] });
+    day = await ravi.as.query(api.housekeeping.day, { propertyId: green, date: TODAY });
+    expect(day.planned).toEqual(["sweep"]);
+    expect(day.marks.map((m) => `${m.place} ${m.category}`).sort()).toEqual(["room:201 sweep", "room:202 sweep"]);
+    // Adding it back starts it empty.
+    await asha.as.mutation(api.housekeeping.setPlan, { propertyId: green, date: TODAY, categories: ["sweep", "washroom"] });
+    expect((await ravi.as.query(api.housekeeping.day, { propertyId: green, date: TODAY })).marks).toHaveLength(2);
+
+    // Older days can't be planned.
+    expect(
+      await errorCode(asha.as.mutation(api.housekeeping.setPlan, { propertyId: green, date: "2027-04-18", categories: ["sweep"] })),
+    ).toBe("INVALID_INPUT");
+  });
+
   test("staff and other properties' wardens can't see or mark it", async () => {
     const { staff, redWarden, green } = await withBoard();
     expect(await errorCode(staff.as.query(api.housekeeping.places, { propertyId: green }))).toBe("FORBIDDEN");
     expect(await errorCode(redWarden.as.query(api.housekeeping.day, { propertyId: green, date: TODAY }))).toBe("NOT_FOUND");
     expect(
       await errorCode(redWarden.as.mutation(api.housekeeping.mark, { propertyId: green, date: TODAY, places: ["room:201"], categories: ["mop"], done: true })),
+    ).toBe("NOT_FOUND");
+    expect(
+      await errorCode(redWarden.as.mutation(api.housekeeping.setPlan, { propertyId: green, date: TODAY, categories: ["mop"] })),
     ).toBe("NOT_FOUND");
   });
 });

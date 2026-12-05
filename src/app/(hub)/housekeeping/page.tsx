@@ -70,7 +70,7 @@ function Housekeeping() {
     <>
       <PageHeader
         title="Housekeeping"
-        description="Tick what was cleaned today: sweep, mop, washroom, dusting and deep cleaning, room by room."
+        description="Choose what’s being done today (sweep, mop, washroom, dusting, deep cleaning), then tick it off room by room."
         actions={
           properties.length > 1 ? (
             <div className="w-full sm:w-64">
