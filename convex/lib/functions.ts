@@ -8,8 +8,9 @@
  *   viewerQuery          - signed in or not; ctx.viewer is null when signed out
  *   signedInAction       - any active person, even before they replaced
  *                          their temporary password (the password change itself)
- *   memberQuery/Action   - any active person who has chosen their own
- *                          password (ctx.member)
+ *   memberQuery/Mutation - any active person who has chosen their own
+ *   memberAction           password (ctx.member); the handler checks what
+ *                          their profile type and properties allow
  *   adminQuery/Mutation  - an active master admin (profile type "admin") who
  *   adminAction            has chosen their own password (ctx.admin)
  *
@@ -127,6 +128,11 @@ export const viewerQuery = customQuery(
 export const memberQuery = customQuery(
   rawQuery,
   customCtx(async (ctx) => ({ member: await requireMember(ctx) })),
+);
+
+export const memberMutation = customMutation(
+  rawMutation,
+  customCtx(async (ctx) => ({ member: await requireMember(ctx), db: guardedDb(ctx) })),
 );
 
 export const adminQuery = customQuery(

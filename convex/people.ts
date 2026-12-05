@@ -21,7 +21,7 @@ import { vProfileType, type ProfileType } from "./lib/validators";
  *
  * Rules: one type per person; a resident belongs to exactly one property, a
  * warden or staff member to one or more, an admin to none (they cover all);
- * one active warden per property; an admin can't change or deactivate
+ * a property can have any number of wardens; an admin can't change or deactivate
  * themselves; there is always at least one active admin. Every change is
  * sent to the tools, and type/property/status changes end the person's
  * open tool logins.
@@ -37,12 +37,11 @@ async function activeAdminCount(ctx: ReadCtx): Promise<number> {
   return active.filter((u) => profileTypeOf(u) === "admin").length;
 }
 
-/** Checks a set of properties for a type: right count, all open, one warden per property. */
+/** Checks a set of properties for a type: right count, all open. A property can have several wardens. */
 async function checkProperties(
   ctx: ReadCtx,
   type: ProfileType,
   propertyIds: Id<"properties">[],
-  userId: Id<"users"> | null,
 ): Promise<Id<"properties">[]> {
   const unique = [...new Set(propertyIds)];
   const problem = propertyCountProblem(type, unique.length);
@@ -50,19 +49,6 @@ async function checkProperties(
   for (const propertyId of unique) {
     const property = await ctx.db.get(propertyId);
     if (property === null || property.status !== "active") throw appError("NOT_FOUND", "That property isn't open.");
-    if (type === "warden") {
-      const members = await ctx.db
-        .query("memberships")
-        .withIndex("by_property", (q) => q.eq("propertyId", propertyId))
-        .collect();
-      for (const member of members) {
-        if (member.userId === userId) continue;
-        const other = await ctx.db.get(member.userId);
-        if (other !== null && other.status === "active" && profileTypeOf(other) === "warden") {
-          throw appError("CONFLICT", `${property.name} already has a warden (${other.name ?? "someone"}).`);
-        }
-      }
-    }
   }
   return unique;
 }
@@ -214,7 +200,7 @@ export const checkNewPerson = internalQuery({
   args: { ...vNewPerson, userId: v.optional(v.id("users")) },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await checkProperties(ctx, args.profileType, args.propertyIds, args.userId ?? null);
+    await checkProperties(ctx, args.profileType, args.propertyIds);
     return null;
   },
 });
@@ -223,7 +209,7 @@ export const finishCreate = internalMutation({
   args: { ...vNewPerson, userId: v.id("users"), reactivate: v.boolean() },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const propertyIds = await checkProperties(ctx, args.profileType, args.propertyIds, args.userId);
+    const propertyIds = await checkProperties(ctx, args.profileType, args.propertyIds);
     const before = await ctx.db.get(args.userId);
     await ctx.db.patch(args.userId, {
       name: args.name,
@@ -277,7 +263,7 @@ export const update = adminMutation({
     if (before === "admin" && args.profileType !== "admin" && (await activeAdminCount(ctx)) < 2) {
       throw appError("FORBIDDEN", "There must always be at least one active admin.");
     }
-    const propertyIds = await checkProperties(ctx, args.profileType, args.propertyIds, args.userId);
+    const propertyIds = await checkProperties(ctx, args.profileType, args.propertyIds);
     const beforeIds = await propertyIdsOf(ctx, args.userId);
     const roomNumber = cleanRoom(args.profileType, args.roomNumber);
 

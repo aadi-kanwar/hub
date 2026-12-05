@@ -7,6 +7,7 @@ import {
   vBoardField,
   vBoardFloor,
   vBoardRoom,
+  vHousekeepingCategory,
   vProfileType,
   vRecordStatus,
   vSyncKind,
@@ -149,6 +150,52 @@ export default defineSchema({
     updatedAt: v.number(),
     updatedBy: v.optional(v.id("users")),
   }).index("by_property_bed", ["propertyId", "bedId"]),
+
+  /**
+   * One daily to-do list per property (convex/todos.ts). Any of the
+   * property's wardens/managers, or a master admin, can change it. Item ids
+   * stay the same when an item is renamed or moved, so answers keep matching.
+   */
+  todoLists: defineTable({
+    propertyId: v.id("properties"),
+    items: v.array(v.object({ id: v.string(), text: v.string() })),
+    updatedAt: v.number(),
+    updatedBy: v.optional(v.id("users")),
+  }).index("by_property", ["propertyId"]),
+
+  /** Each day's answer to each to-do (India date). One per property + date + item. */
+  todoAnswers: defineTable({
+    propertyId: v.id("properties"),
+    date: v.string(), // "2026-12-05"
+    itemId: v.string(),
+    done: v.boolean(),
+    note: v.optional(v.string()), // why not, when done is false
+    answeredBy: v.id("users"),
+    answeredAt: v.number(),
+  }).index("by_property_date_item", ["propertyId", "date", "itemId"]),
+
+  /** A property's common areas for housekeeping (rooms come from the bed board). Absent: the defaults. */
+  housekeepingAreas: defineTable({
+    propertyId: v.id("properties"),
+    areas: v.array(v.object({ id: v.string(), name: v.string() })),
+    updatedAt: v.number(),
+    updatedBy: v.optional(v.id("users")),
+  }).index("by_property", ["propertyId"]),
+
+  /**
+   * Housekeeping done: one row per property + date + place + category.
+   * A place is "room:<number>" or "area:<id>". No row: not done.
+   */
+  housekeepingMarks: defineTable({
+    propertyId: v.id("properties"),
+    date: v.string(),
+    place: v.string(),
+    category: vHousekeepingCategory,
+    by: v.id("users"),
+    at: v.number(),
+  })
+    .index("by_property_date_place", ["propertyId", "date", "place", "category"])
+    .index("by_property_category_place_date", ["propertyId", "category", "place", "date"]),
 
   // Failed sign-in attempts per phone number (registered or not), and the
   // 15-minute lock after too many.
