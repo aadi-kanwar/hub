@@ -2,9 +2,9 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { logActivity } from "./lib/activity";
-import { DEFAULT_CATEGORY_NAME, isIsoDay, isItemId, TODO_LIMITS } from "./lib/dailyOps";
+import { DEFAULT_CATEGORY_NAME, daysFrom, HISTORY_MAX_DAYS, isIsoDay, isItemId, TODO_LIMITS } from "./lib/dailyOps";
 import { appError } from "./lib/errors";
-import { adminMutation, memberMutation, memberQuery } from "./lib/functions";
+import { adminMutation, adminQuery, memberMutation, memberQuery } from "./lib/functions";
 import { profileTypeOf } from "./lib/profiles";
 import { managedProperties, managesProperties, requireManagedProperty, todayInIndia } from "./lib/propertyAccess";
 
@@ -176,8 +176,9 @@ export const answer = memberMutation({
   handler: async (ctx, { propertyId, itemId, done, note: rawNote }) => {
     await requireManagedProperty(ctx, ctx.member, propertyId);
     const list = await listOf(ctx, propertyId);
-    if (!categoriesOf(list).some((c) => c.items.some((i) => i.id === itemId)))
-      throw appError("NOT_FOUND", "That to-do isn't on the list any more.");
+    const category = categoriesOf(list).find((c) => c.items.some((i) => i.id === itemId));
+    const item = category?.items.find((i) => i.id === itemId);
+    if (category === undefined || item === undefined) throw appError("NOT_FOUND", "That to-do isn't on the list any more.");
     const date = todayInIndia();
     const existing = await answerOf(ctx, propertyId, date, itemId);
     if (done === null) {
@@ -187,9 +188,64 @@ export const answer = memberMutation({
     const note = done ? undefined : rawNote?.trim() || undefined;
     if (note !== undefined && note.length > TODO_LIMITS.note)
       throw appError("INVALID_INPUT", `Notes can be at most ${TODO_LIMITS.note} characters.`);
-    const row = { done, note, answeredBy: ctx.member.userId, answeredAt: Date.now() };
+    const row = { itemText: item.text, categoryName: category.name, done, note, answeredBy: ctx.member.userId, answeredAt: Date.now() };
     if (existing === null) await ctx.db.insert("todoAnswers", { propertyId, date, itemId, ...row });
     else await ctx.db.patch(existing._id, row);
     return null;
+  },
+});
+
+/**
+ * Admins only: one property's answers from `from` to `to` (India dates, at
+ * most 31 days). Rows are today's list, category by category; answers to
+ * sub-tasks no longer on the list come after, under `removed`. Each row has
+ * one cell per day (null when not answered).
+ */
+export const history = adminQuery({
+  args: { propertyId: v.id("properties"), from: v.string(), to: v.string() },
+  handler: async (ctx, { propertyId, from, to }) => {
+    if (!isIsoDay(from) || !isIsoDay(to)) throw appError("INVALID_INPUT", "Those dates aren't valid.");
+    if (from > to) throw appError("INVALID_INPUT", "The start date is after the end date.");
+    const days = daysFrom(from, to);
+    if (days.length > HISTORY_MAX_DAYS) throw appError("INVALID_INPUT", `Choose at most ${HISTORY_MAX_DAYS} days at a time.`);
+    const property = await requireManagedProperty(ctx, ctx.admin, propertyId);
+    const answers = await ctx.db
+      .query("todoAnswers")
+      .withIndex("by_property_date_item", (q) => q.eq("propertyId", propertyId).gte("date", from).lte("date", to))
+      .collect();
+    const names = new Map<Id<"users">, string>();
+    for (const a of answers)
+      if (!names.has(a.answeredBy)) names.set(a.answeredBy, (await ctx.db.get(a.answeredBy))?.name ?? "Someone");
+
+    type Cell = { done: boolean; note: string | null; byName: string; at: number } | null;
+    const byItem = new Map<string, Doc<"todoAnswers">[]>();
+    for (const a of answers) byItem.set(a.itemId, [...(byItem.get(a.itemId) ?? []), a]);
+    const cellsOf = (itemId: string): Cell[] => {
+      const mine = byItem.get(itemId) ?? [];
+      return days.map((day) => {
+        const a = mine.find((x) => x.date === day);
+        return a ? { done: a.done, note: a.note ?? null, byName: names.get(a.answeredBy)!, at: a.answeredAt } : null;
+      });
+    };
+
+    const categories = categoriesOf(await listOf(ctx, propertyId)).map((c) => ({
+      id: c.id,
+      name: c.name,
+      items: c.items.map((i) => ({ id: i.id, text: i.text, cells: cellsOf(i.id) })),
+    }));
+    const onList = new Set(categories.flatMap((c) => c.items.map((i) => i.id)));
+    const removed = [...byItem.entries()]
+      .filter(([itemId]) => !onList.has(itemId))
+      .map(([itemId, rows]) => {
+        const latest = rows.reduce((a, b) => (b.answeredAt > a.answeredAt ? b : a));
+        return {
+          id: itemId,
+          text: latest.itemText ?? "A removed sub-task",
+          categoryName: latest.categoryName ?? null,
+          cells: cellsOf(itemId),
+        };
+      })
+      .sort((a, b) => (a.categoryName ?? "").localeCompare(b.categoryName ?? "") || a.text.localeCompare(b.text));
+    return { propertyId, name: property.name, from, to, today: todayInIndia(), days, categories, removed };
   },
 });

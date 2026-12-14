@@ -179,6 +179,9 @@ export default defineSchema({
     propertyId: v.id("properties"),
     date: v.string(), // "2026-12-05"
     itemId: v.string(),
+    /** The sub-task's wording and category when answered, so history still reads after the list changes. */
+    itemText: v.optional(v.string()),
+    categoryName: v.optional(v.string()),
     done: v.boolean(),
     note: v.optional(v.string()), // why not, when done is false
     answeredBy: v.id("users"),

@@ -2,8 +2,16 @@
 
 import { useMutation } from "convex/react";
 import { formatInTimeZone } from "date-fns-tz";
-import { ArrowDown, ArrowUp, ListChecks, Pencil, Plus, X } from "lucide-react";
-import { useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  ListChecks,
+  Pencil,
+  Plus,
+  X,
+} from "lucide-react";
+import { useId, useState } from "react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
@@ -11,7 +19,10 @@ import { TODO_LIMITS } from "@convex/lib/dailyOps";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
-import { CollapsibleSection } from "@/components/ui/collapsible-section";
+import {
+  CollapsibleSection,
+  useRememberedOpen,
+} from "@/components/ui/collapsible-section";
 import { Icon } from "@/components/ui/icon";
 import { inputClasses } from "@/components/ui/input";
 import { Sheet } from "@/components/ui/sheet";
@@ -64,7 +75,7 @@ export function TodoSectionView({ day }: { day: Day | undefined }) {
           description="To-dos appear here once you manage a property."
         />
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid items-start gap-4 lg:grid-cols-2">
           {day.properties.map((p) => (
             <PropertyCard
               key={p.propertyId}
@@ -86,6 +97,9 @@ function PropertyCard({
   canEdit: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  // Each card folds on its own; remembered per property on this device.
+  const [open, toggle] = useRememberedOpen(`todos-${property.propertyId}`);
+  const contentId = useId();
   const items = itemsOf(property);
   const done = doneCount(items);
   const missed = items.filter((i) => i.answer?.done === false).length;
@@ -94,14 +108,31 @@ function PropertyCard({
     <Card>
       <CardBody className="flex flex-col gap-3">
         <div className="flex items-start justify-between gap-3">
-          <div className="flex flex-col">
-            <h3 className="font-semibold">{property.name}</h3>
-            <p className="text-sm text-foreground-secondary">
-              {items.length === 0
-                ? "No to-dos yet"
-                : `${done} of ${items.length} done${missed > 0 ? `, ${missed} not done` : ""}`}
-            </p>
-          </div>
+          <h3 className="min-w-0 flex-1">
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={contentId}
+              onClick={toggle}
+              className="flex min-h-11 w-full items-start gap-2 text-left"
+            >
+              <Icon
+                icon={ChevronDown}
+                className={cn(
+                  "mt-0.5 shrink-0 text-foreground-secondary transition-transform",
+                  open ? "" : "-rotate-90",
+                )}
+              />
+              <span className="flex flex-col">
+                <span className="font-semibold">{property.name}</span>
+                <span className="text-sm font-normal text-foreground-secondary">
+                  {items.length === 0
+                    ? "No to-dos yet"
+                    : `${done} of ${items.length} done${missed > 0 ? `, ${missed} not done` : ""}`}
+                </span>
+              </span>
+            </button>
+          </h3>
           {/* Only admins change the list; wardens answer it. */}
           {canEdit ? (
             <Button variant="ghost" onClick={() => setEditing(true)}>
@@ -125,35 +156,37 @@ function PropertyCard({
             />
           </div>
         ) : null}
-        {items.length === 0 ? (
-          <p className="text-sm text-foreground-secondary">
-            {canEdit
-              ? "Add categories (like “Security” or “Kitchen”) and the tasks to check under each, every day."
-              : "Your admin hasn't added daily to-dos for this property yet."}
-          </p>
-        ) : (
-          <div className="flex flex-col gap-4">
-            {shown.map((category) => (
-              <section key={category.id} aria-label={category.name}>
-                <h4 className="flex items-baseline justify-between gap-2 border-b border-border pb-1 text-xs font-semibold tracking-wide text-foreground-secondary uppercase">
-                  {category.name}
-                  <span className="font-normal tracking-normal normal-case tabular-nums">
-                    {doneCount(category.items)} of {category.items.length}
-                  </span>
-                </h4>
-                <ul className="flex flex-col divide-y divide-border">
-                  {category.items.map((item) => (
-                    <TodoRow
-                      key={item.id}
-                      propertyId={property.propertyId}
-                      item={item}
-                    />
-                  ))}
-                </ul>
-              </section>
-            ))}
-          </div>
-        )}
+        <div id={contentId} hidden={!open}>
+          {items.length === 0 ? (
+            <p className="text-sm text-foreground-secondary">
+              {canEdit
+                ? "Add categories (like “Security” or “Kitchen”) and the tasks to check under each, every day."
+                : "Your admin hasn't added daily to-dos for this property yet."}
+            </p>
+          ) : (
+            <div className="flex flex-col gap-4">
+              {shown.map((category) => (
+                <section key={category.id} aria-label={category.name}>
+                  <h4 className="flex items-baseline justify-between gap-2 border-b border-border pb-1 text-xs font-semibold tracking-wide text-foreground-secondary uppercase">
+                    {category.name}
+                    <span className="font-normal tracking-normal normal-case tabular-nums">
+                      {doneCount(category.items)} of {category.items.length}
+                    </span>
+                  </h4>
+                  <ul className="flex flex-col divide-y divide-border">
+                    {category.items.map((item) => (
+                      <TodoRow
+                        key={item.id}
+                        propertyId={property.propertyId}
+                        item={item}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          )}
+        </div>
       </CardBody>
       {editing && canEdit ? (
         <ListSheet property={property} onClose={() => setEditing(false)} />

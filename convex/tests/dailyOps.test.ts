@@ -249,3 +249,58 @@ describe("housekeeping", () => {
     ).toBe("NOT_FOUND");
   });
 });
+
+describe("to-do history", () => {
+  test("admins see each day's answers per sub-task, including sub-tasks since removed", async () => {
+    const { t, admin, green, blue, asha, ravi } = await setup();
+    await admin.as.mutation(api.todos.saveList, {
+      propertyId: green,
+      categories: [{ name: "Kitchen", items: [{ text: "Gas off" }, { text: "Fridge clean" }] }],
+    });
+    const [gas, fridge] = flat(greenOf(await asha.as.query(api.todos.forDay, {})));
+    // Yesterday: Gas off was a No; an older answer, saved before wording was kept, belongs to a sub-task now gone.
+    // (The test clock only moves forward, so yesterday's answers are stored directly.)
+    await t.run(async (ctx) => {
+      await ctx.db.insert("todoAnswers", {
+        propertyId: green, date: YESTERDAY, itemId: gas.id, itemText: "Gas off", categoryName: "Kitchen",
+        done: false, note: "Cylinder leaking", answeredBy: ravi.userId, answeredAt: Date.now(),
+      });
+      await ctx.db.insert("todoAnswers", { propertyId: green, date: YESTERDAY, itemId: "gone1", done: true, answeredBy: asha.userId, answeredAt: Date.now() });
+    });
+    await asha.as.mutation(api.todos.answer, { propertyId: green, itemId: gas.id, done: true });
+    await asha.as.mutation(api.todos.answer, { propertyId: green, itemId: fridge.id, done: true });
+    // Today the admin drops "Fridge clean": its answer moves under removed, with its wording.
+    await admin.as.mutation(api.todos.saveList, {
+      propertyId: green,
+      categories: [{ name: "Kitchen", items: [{ id: gas.id, text: "Gas off" }] }],
+    });
+
+    const h = await admin.as.query(api.todos.history, { propertyId: green, from: "2027-04-18", to: TODAY });
+    expect(h.name).toBe("Green PG");
+    expect(h.days).toEqual(["2027-04-18", YESTERDAY, TODAY]);
+    expect(h.categories).toHaveLength(1);
+    const [row] = h.categories[0].items;
+    expect(row.text).toBe("Gas off");
+    expect(row.cells[0]).toBeNull();
+    expect(row.cells[1]).toMatchObject({ done: false, note: "Cylinder leaking", byName: "Ravi" });
+    expect(row.cells[2]).toMatchObject({ done: true, note: null, byName: "Asha" });
+    expect(h.removed.map((r) => [r.text, r.categoryName, r.cells.map((c) => c?.done ?? null)])).toEqual([
+      ["A removed sub-task", null, [null, true, null]],
+      ["Fridge clean", "Kitchen", [null, null, true]],
+    ]);
+    // Other properties' answers don't leak in.
+    const other = await admin.as.query(api.todos.history, { propertyId: blue, from: "2027-04-18", to: TODAY });
+    expect([other.categories, other.removed]).toEqual([[], []]);
+  });
+
+  test("only admins see history, for at most 31 days in order", async () => {
+    const { admin, green, asha, staff } = await setup();
+    const ask = (from: string, to: string) => errorCode(admin.as.query(api.todos.history, { propertyId: green, from, to }));
+    expect(await errorCode(asha.as.query(api.todos.history, { propertyId: green, from: TODAY, to: TODAY }))).toBe("FORBIDDEN");
+    expect(await errorCode(staff.as.query(api.todos.history, { propertyId: green, from: TODAY, to: TODAY }))).toBe("FORBIDDEN");
+    expect(await ask(TODAY, YESTERDAY)).toBe("INVALID_INPUT");
+    expect(await ask("2027-03-20", TODAY)).toBe("INVALID_INPUT");
+    expect(await ask("20 April", TODAY)).toBe("INVALID_INPUT");
+    expect((await admin.as.query(api.todos.history, { propertyId: green, from: "2027-03-21", to: TODAY })).days).toHaveLength(31);
+  });
+});

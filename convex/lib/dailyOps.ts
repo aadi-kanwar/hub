@@ -40,3 +40,14 @@ export const isIsoDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.
 
 /** A list item or area id: short letters, digits and dashes. */
 export const isItemId = (s: string) => /^[a-z0-9][a-z0-9-]{0,40}$/.test(s);
+
+/** Longest span the to-do history shows at once, in days. */
+export const HISTORY_MAX_DAYS = 31;
+
+/** Every day from `from` to `to`, both included (ISO dates). */
+export function daysFrom(from: string, to: string): string[] {
+  const days: string[] = [];
+  for (let t = Date.parse(`${from}T00:00:00Z`), end = Date.parse(`${to}T00:00:00Z`); t <= end; t += 86_400_000)
+    days.push(new Date(t).toISOString().slice(0, 10));
+  return days;
+}
