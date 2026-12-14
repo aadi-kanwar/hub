@@ -30,6 +30,28 @@ function readOpen(storageKey: string): boolean {
 }
 
 /**
+ * Whether something collapsible is open, remembered on this device per
+ * `storageKey` (starts open), and a function that flips it.
+ */
+export function useRememberedOpen(storageKey: string): [boolean, () => void] {
+  const open = useSyncExternalStore(
+    subscribe,
+    () => readOpen(storageKey),
+    () => true,
+  );
+  const toggle = () => {
+    memory.set(storageKey, !open);
+    try {
+      localStorage.setItem(keyOf(storageKey), open ? "closed" : "open");
+    } catch {
+      // Storage blocked: it just won't be remembered.
+    }
+    window.dispatchEvent(new Event(EVENT));
+  };
+  return [open, toggle];
+}
+
+/**
  * A titled section that can be collapsed. Whether it's open is remembered
  * on this device (per `storageKey`); it starts open.
  */
@@ -46,20 +68,7 @@ export function CollapsibleSection({
   children: React.ReactNode;
 }) {
   const contentId = useId();
-  const open = useSyncExternalStore(
-    subscribe,
-    () => readOpen(storageKey),
-    () => true,
-  );
-  const toggle = () => {
-    memory.set(storageKey, !open);
-    try {
-      localStorage.setItem(keyOf(storageKey), open ? "closed" : "open");
-    } catch {
-      // Storage blocked: it just won't be remembered.
-    }
-    window.dispatchEvent(new Event(EVENT));
-  };
+  const [open, toggle] = useRememberedOpen(storageKey);
   return (
     <section className="flex flex-col gap-3">
       <h2>
