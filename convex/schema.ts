@@ -14,6 +14,7 @@ import {
   vTenant,
   vTenantStatus,
 } from "./lib/validators";
+import { vWebsiteContent } from "./lib/websiteContent";
 
 /**
  * Livoza Hub data model: the one sign-in for everyone. The hub owns people
@@ -252,4 +253,13 @@ export default defineSchema({
   })
     .index("by_createdAt", ["createdAt"])
     .index("by_type_createdAt", ["type", "createdAt"]),
+
+  // The public website's content: one row, edited by master admins (convex/website.ts).
+  websiteContent: defineTable({
+    content: vWebsiteContent,
+    /** Goes up by one on every save. */
+    version: v.number(),
+    updatedAt: v.number(),
+    updatedBy: v.id("users"),
+  }),
 });
