@@ -45,6 +45,8 @@ export const vActivityType = v.union(
   // Daily to-do lists and housekeeping common areas changed.
   v.literal("todo_list_changed"),
   v.literal("housekeeping_areas_changed"),
+  // The public website's content (convex/website.ts).
+  v.literal("website_changed"),
 );
 export type ActivityType = Infer<typeof vActivityType>;
 

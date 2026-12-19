@@ -40,6 +40,7 @@ const LABELS: Record<ActivityType, string> = {
   bed_board_changed: "Changed the bed board",
   todo_list_changed: "Changed a daily to-do list",
   housekeeping_areas_changed: "Changed housekeeping common areas",
+  website_changed: "Changed the public website",
 };
 
 const PAGE_SIZE = 50;
@@ -124,6 +125,7 @@ function details(entry: Doc<"activityLog">): string {
     case "bed_board_changed":
     case "todo_list_changed":
     case "housekeeping_areas_changed":
+    case "website_changed":
       return entry.detail ?? "";
     default:
       return [entry.targetName, entry.detail, phone].filter(Boolean).join(", ");

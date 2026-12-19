@@ -36,6 +36,7 @@ import type * as lib_propertyAccess from "../lib/propertyAccess.js";
 import type * as lib_ssoSign from "../lib/ssoSign.js";
 import type * as lib_syncQueue from "../lib/syncQueue.js";
 import type * as lib_validators from "../lib/validators.js";
+import type * as lib_websiteContent from "../lib/websiteContent.js";
 import type * as people from "../people.js";
 import type * as properties from "../properties.js";
 import type * as seed from "../seed.js";
@@ -45,6 +46,7 @@ import type * as syncNode from "../syncNode.js";
 import type * as todos from "../todos.js";
 import type * as tools from "../tools.js";
 import type * as users from "../users.js";
+import type * as website from "../website.js";
 
 /**
  * A utility for referencing Convex functions in your app's API.
@@ -78,6 +80,7 @@ declare const fullApi: ApiFromModules<{
   "lib/ssoSign": typeof lib_ssoSign;
   "lib/syncQueue": typeof lib_syncQueue;
   "lib/validators": typeof lib_validators;
+  "lib/websiteContent": typeof lib_websiteContent;
   people: typeof people;
   properties: typeof properties;
   seed: typeof seed;
@@ -87,6 +90,7 @@ declare const fullApi: ApiFromModules<{
   todos: typeof todos;
   tools: typeof tools;
   users: typeof users;
+  website: typeof website;
 }>;
 export declare const api: FilterApi<
   typeof fullApi,
